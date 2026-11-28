@@ -69,22 +69,40 @@ def detect_package_manager():
     log_error("Neither pnpm nor npm was found. Please install Node.js (which includes npm) from https://nodejs.org/")
 
 def check_env_file():
+    # Ensure .env exists for Prisma CLI
+    log("Checking for .env (Prisma DATABASE_URL)...")
+    if os.path.exists(".env"):
+        log_success(".env found.")
+    else:
+        with open(".env", "w") as f:
+            f.write('DATABASE_URL="file:./dev.db"\n')
+        log_success("Created .env with SQLite DATABASE_URL.")
+
     log("Checking for .env.local...")
     if os.path.exists(".env.local"):
         log_success(".env.local found.")
     else:
         print(f"{Colors.YELLOW}! WARNING: .env.local not found.{Colors.ENDC}")
-        print("Please ensure you have configured your BRIGHTDATA_API_KEY and GROQ_API_KEY.")
-        with open(".env.local", "w") as f:
-            f.write(
-                "# Bright Data API Key (Required for web scraping)\n"
-                "BRIGHTDATA_API_KEY=\n\n"
-                "# Groq API Key (Required for AI analysis & Chat - https://console.groq.com)\n"
-                "GROQ_API_KEY=\n\n"
-                "# Google Gemini API Key (Optional fallback)\n"
-                "GOOGLE_GENERATIVE_AI_API_KEY=\n"
-            )
-        log("Created a template .env.local for you. Fill in your API keys before starting.")
+        if os.path.exists(".env.example"):
+            shutil.copyfile(".env.example", ".env.local")
+            log("Copied .env.example to .env.local. Fill in your API keys before running scans.")
+        else:
+            with open(".env.local", "w") as f:
+                f.write(
+                    "# Database & NextAuth (Cadence Social Media Manager)\n"
+                    'DATABASE_URL="file:./dev.db"\n'
+                    'NEXTAUTH_SECRET="cadence-local-dev-secret-change-in-prod"\n'
+                    'NEXTAUTH_URL="http://localhost:3000"\n\n'
+                    "# SEO Insight Scrapers & AI\n"
+                    "SERP_API_KEY=\n"
+                    "SCRAPERAPI_API_KEY=\n"
+                    "BRIGHTDATA_API_KEY=\n"
+                    "GROQ_API_KEY=\n"
+                    "GOOGLE_GENERATIVE_AI_API_KEY=\n"
+                    "GOOGLE_PSI_API_KEY=\n"
+                    "OPEN_PAGERANK_API_KEY=\n"
+                )
+            log("Created a template .env.local for you. Fill in your API keys before starting.")
 
 # ── EXECUTION ─────────────────────────────────────────────────────────────────
 
@@ -99,6 +117,20 @@ def run_install(pm):
         log_success("Dependencies installed successfully.")
     except subprocess.CalledProcessError:
         log_error("Failed to install dependencies. Check the output above for details.")
+
+def run_prisma_setup():
+    log("Setting up Prisma client & SQLite database (Cadence)...")
+    npx_path = shutil.which("npx")
+    if not npx_path:
+        log("  npx not found — skipping Prisma setup.", color=Colors.YELLOW)
+        return
+    try:
+        subprocess.run([npx_path, "prisma", "generate"], check=True, shell=False)
+        subprocess.run([npx_path, "prisma", "db", "push"], check=True, shell=False)
+        subprocess.run([npx_path, "tsx", "prisma/seed.ts"], check=True, shell=False)
+        log_success("Prisma client generated, SQLite schema pushed, and demo data seeded.")
+    except subprocess.CalledProcessError:
+        log("  Prisma/seed step encountered an issue (you can re-run manually with npx prisma db push).", color=Colors.YELLOW)
 
 def run_dev(pm):
     log("Starting development server...")
@@ -126,12 +158,14 @@ def main():
     # 2. Config Checks
     check_env_file()
 
-    # 3. Installation
+    # 3. Installation & Database Setup
     run_install(pm)
+    run_prisma_setup()
 
     # 4. Launch
     print(f"\n{Colors.GREEN}{Colors.BOLD}* Everything is ready!{Colors.ENDC}")
-    print(f"{Colors.BLUE}The application will now launch on http://localhost:3000{Colors.ENDC}\n")
+    print(f"{Colors.BLUE}SEO Insight: http://localhost:3000/dashboard{Colors.ENDC}")
+    print(f"{Colors.BLUE}Cadence Social OS: http://localhost:3000/social-media{Colors.ENDC}\n")
 
     run_dev(pm)
 

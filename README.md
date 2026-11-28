@@ -1,166 +1,176 @@
-# 🌐 SEO Insight: Developer Guide & README
+# 🌐 SEO Insight & Cadence — Developer Guide & README
 
-Welcome to **SEO Insight**! If you are a new developer joining the project, this README contains everything you need to get up to speed quickly. 
+Welcome to **SEO Insight & Cadence**! This Next.js 15 (App Router) application combines two local-first workspaces in a single modern SaaS interface:
 
-## 📖 What is SEO Insight?
-
-In simple words, **SEO Insight** is a fast, local-first search engine intelligence tool. It takes a query (like a brand or website), scrapes live search data using Bright Data's proxy network, and then uses Groq's extremely fast AI (Llama 3.3) to read all that unstructured web data and instantly generate a structured SEO audit report.
-
-Everything is kept **local**. There's no cloud database or SaaS backend storing user data. All reports and scraping jobs are saved securely to a local SQLite database (`data/jobs.db`) on the user's machine.
+1. **SEO Insight (`/dashboard`)** — A multi-provider SEO intelligence & technical audit platform powered by **SerpAPI**, **ScraperAPI**, **Bright Data**, **Google PageSpeed Insights**, **Open PageRank**, and **Groq (Llama 3.3)**.
+2. **Cadence (`/social-media`)** — An all-in-one Social Media Manager (accessible via the **🎓** icon in the top navigation bar) featuring **Trends Explorer**, **Platform Launcher**, **Content Calendar Planner**, **Management Tools Hub**, and **Creator Analytics**.
 
 ---
 
 ## 🏗️ Functional Architecture
 
-Here is how the entire system connects and flows when a user generates a report:
+### 1. SEO Insight Multi-Provider Audit Pipeline
 
 ```mermaid
 flowchart TD
-    User(["User (Browser)"]) -->|Next.js 15 UI| Frontend["Frontend UI (/dashboard)"]
-    
+    User(["User (Browser)"]) -->|Next.js 15 UI| Frontend["Dashboard (/dashboard)"]
+
     subgraph API_Layer ["API Layer (Next.js Routes)"]
-        ScrapeAPI["/api/scrape (Starts Job)"]
+        ScrapeAPI["/api/scrape (Starts Crawl + Analysis)"]
         JobAPI["/api/jobs/:id (Polls Status)"]
+        StatsAPI["/api/stats (Live Analytics)"]
         ChatAPI["/api/chat (AI Assistant)"]
     end
 
-    subgraph Orchestration ["Orchestration & Validation"]
-        BrightDataEngine["Bright Data Poller (lib/brightdata.ts)"]
+    subgraph Crawler ["9-Vector Parallel Crawler (lib/crawler/index.ts)"]
+        OnPage["On-Page + ScraperAPI JS Render (lib/crawler/onpage.ts)"]
+        Serp4x["4x SerpAPI Vectors (lib/scraper.ts)"]
+        BrightData["Bright Data Perplexity (lib/brightdata.ts)"]
+        PSI["Google PSI + Live HTTP Timing (lib/crawler/performance.ts)"]
+        Tech["Technical & SSL Checks (lib/crawler/technical.ts)"]
+        Auth["Open PageRank + Authority (lib/crawler/authority.ts)"]
+    end
+
+    subgraph Orchestration ["Enrichment, Scoring & Validation"]
         AnalysisEngine["Analysis & Concurrency Lock (lib/analysis.ts)"]
+        UnifiedScoring["Unified Scoring & Confidence (lib/scoring.ts)"]
         Zod["Zod Schema Validation (lib/seo-schema.ts)"]
     end
 
     subgraph Data_Layer ["Local Persistence"]
-        SQLite[("SQLite Database (jobs.db)")]
-    end
-
-    subgraph External_Services ["External APIs"]
-        BrightData["Bright Data SERP Scraper"]
-        Groq["Groq Cloud LPU (Llama 3.3)"]
+        JobsDB[("SQLite / JSON Store (data/jobs.db)")]
     end
 
     Frontend -->|POST| ScrapeAPI
     Frontend -->|GET| JobAPI
+    Frontend -->|GET| StatsAPI
     Frontend -->|POST| ChatAPI
-    
-    ScrapeAPI --> SQLite
-    ScrapeAPI --> BrightDataEngine
-    BrightDataEngine <-->|Scrapes SERP| BrightData
-    BrightDataEngine --> AnalysisEngine
-    
-    AnalysisEngine <-->|Sends data, gets JSON| Groq
-    AnalysisEngine --> Zod
-    Zod -->|Saves valid report| SQLite
-    
-    JobAPI <--> SQLite
-    ChatAPI <--> Groq
+
+    ScrapeAPI --> OnPage & Serp4x & BrightData & PSI & Tech & Auth
+    OnPage & Serp4x & BrightData & PSI & Tech & Auth --> AnalysisEngine
+    AnalysisEngine --> UnifiedScoring
+    UnifiedScoring --> Zod
+    Zod --> JobsDB
+    JobAPI <--> JobsDB
+    StatsAPI <--> JobsDB
 ```
 
-[👉 **View & Interact with this Architecture Graph in Mermaid Live Editor**](https://mermaid.live/edit#pako:eNqdVU1v2zAM_SuCzlugc9tuO2wHOuzQApsP6EHTgw-2EitRJUWSpN2i6L_PUrKcpF53M0wiqY-v-EhqSyu1kM50P9xV44F1y_jT7X_4iV2gX2Z7b8Cg9_10H7t8z_j4hX0c8I6B6Uu_j7E7-F_70I-_Yuxn7B-z_SfeW8j-uN1n-x3Wn-O_Yyq2_XzX_o6j-6W97z_G6f48Dq9v_w1mEw98a-Pof2F_7z7f-_iFcew__u4f8V125Vn7Y136tT-kG7x-Hfv5s_Wv0T_a8_e4hV9Z529_090_oD1L7Yd8g6d8v0M6yS47eW_R8Y-f_472fW_g-L_f2g--rE_7_w3Xf3x_-4D7581_Oq1h0J-_8L_Ew1_vI__h5m9t99d_2-m_1Qe8fVz5sO2_wQf8t-s_5uN_e0w4j_m9m5v6hHjC_j8D3B_9g_E_mRcfY1_f0R8L42fO_p35e_F9jP__A_z-h_wO8Pv_8g_Yf8-45_1P5s_2T_2H1s_D9X3E_2E_H_f9x_D5f8D-2_4_2_872b_D3t_v9O3_H9R_w8_G8__r2__M_p-3Pz_M9p-2f4c_a_873_-T1o_A_9f_N_G9_9_v_x_8_P4v47eM__h3G_2P7v_c_c_7b3_7O__Yfv7g6c_b1P_5v3_t70_3_u-_T_X_w8_M_5__r4_-v3_t3j_-_f_r4__v3_5u7v_1f_wP__z_s_9H93_u_w8_Tf_r4__Tf_1r4_xP__z_sP__H-3_u_4v4f_D_8Tf9s_5__G_6T_5__2_0P3_8P_Nf9v4__v2P_33_2P7_wH_uP9P)
+### 2. Cadence Social Media OS (`/social-media`)
 
-### Flow Summary
-1. User enters a query.
-2. The UI calls `/api/scrape` which triggers the **Bright Data API**.
-3. We poll Bright Data every 4 seconds until the scrape finishes.
-4. The scraped text is compressed and passed to the **Groq AI (Llama 3.3)** to analyze.
-5. Groq returns a JSON report, which is strictly validated by **Zod**.
-6. The validated report is saved to **SQLite** and the UI automatically redirects the user to view the results.
-
----
-
-## ⚠️ Important Developer Warnings
-
-> [!WARNING]  
-> **Groq Rate Limits & Concurrency Lock**  
-> We use the Groq Free Tier. To prevent `429 Too Many Requests` errors, `lib/analysis.ts` has a custom in-memory FIFO queue (Concurrency Lock). **Do not remove this lock**, or multiple rapid scrapes will crash the app by hitting rate limits.
-
-> [!CAUTION]  
-> **LLM Output & Zod Validation**  
-> LLMs hallucinate structure. **Never** trust raw output from the Groq API. Always pass the response through `seoReportSchema.parse()` inside `lib/seo-schema.ts`. We have strict fallback rules to normalize arrays and missing fields so the UI doesn't crash. 
-
-> [!IMPORTANT]  
-> **Payload Size (Token Limit)**  
-> Raw scraping data is huge. We use `trimScrapingData()` in the analysis pipeline to cap the narrative text to 8,000 characters and limit citations to 15 sources. If you increase these limits, you will exceed the token window of the AI model and jobs will fail.
+- **Home Dashboard (`/social-media`)**: Today's scheduled posts, top 5 trending items, cross-creator stats, and quick actions.
+- **Trends Explorer (`/social-media/trends`)**: 7 platform tabs (YouTube, Instagram, X, TikTok, LinkedIn, Reddit, Google Trends), niche/country/time filters, mini sparklines, **Save idea**, and **Add to calendar**. Uses `TrendProvider` (`MockTrendProvider` labeled **Demo data** by default).
+- **Platform Launcher (`/social-media/launcher`)**: 10 creator studio deep-links with pin/unpin, drag-and-drop reordering, and custom links.
+- **Content Calendar Planner (`/social-media/calendar`)**: FullCalendar month/week/day views with drag-and-drop rescheduling, post composer modal, color-coding by status or platform, "Plan Next 7 Days" gap analyzer, daily/weekly checklist, browser notification reminders, and `.ics` export.
+- **Management Tools Hub (`/social-media/tools`)**: Categorized directory (Scheduling, Design, Video, Analytics, Hashtags & SEO, Caption & AI, Link-in-bio) with search, favorites, and custom tool support.
+- **Creator Analytics (`/social-media/analytics`)**: Multi-creator KPIs, Recharts line/bar/donut/heatmap charts, side-by-side 2-creator comparison, date range picker, **CSV import**, and **CSV / PDF** export.
 
 ---
 
-## 🔌 API Integrations & Developer Guidelines
+## ⚠️ Important Developer Guidelines
 
-The project relies on a few critical external APIs to function. Here is exactly how they are used, what you need to know, and what to avoid:
+> [!WARNING]
+> **Groq Rate Limits & Concurrency Lock**
+> `lib/analysis.ts` uses an in-memory FIFO concurrency lock (`acquireLock()` / `releaseLock()`) so at most one LLM inference hits the Groq Free Tier at a time. **Do not remove this lock.**
 
-### 1. Bright Data API (SERP & Web Scraping)
-- **Purpose:** We use Bright Data's scraping infrastructure to bypass bot protections (like Captchas or Cloudflare) and fetch live Google Search (SERP) results for a given query.
-- **Implementation Details:** When a scrape job starts, we don't get data instantly. Bright Data returns a `snapshot_id`. We have a background polling loop in `lib/brightdata.ts` that pings Bright Data every 4 seconds until the status is `ready` and the raw data array is returned.
-- **✅ Important:** Since we are a local-first application without a publicly accessible IP, we **cannot use Webhooks**. We *must* use the polling mechanism. Also, the raw JSON response from Bright Data is massive; we use `trimScrapingData()` to shrink it down so it fits into the LLM context window.
-- **❌ Avoid:** Do not attempt to pass the raw, untrimmed Bright Data payload directly to the AI. It will immediately exceed token limits and crash the analysis.
+> [!CAUTION]
+> **LLM Output & Zod Validation**
+> Always pass AI JSON responses through `seoReportSchema.parse()` (`lib/seo-schema.ts`). `lib/analysis.ts` also runs `enrichFromCrawl()`, `computeUnifiedSeoScores()`, `computeConfidenceScore()`, and `sanitizeReportStrings()` before saving.
 
-### 2. Groq API (Llama 3.3 70B)
-- **Purpose:** The core intelligence engine. It reads the unstructured SERP data and converts it into a highly structured JSON SEO report in under 5 seconds. It also powers the interactive AI chatbot.
-- **Implementation Details:** We use the Groq SDK with `response_format: { type: "json_object" }` to guarantee we get parseable JSON. Because the Groq Free Tier has strict Requests-Per-Minute (RPM) limits, we implemented a **Concurrency Lock** in `lib/analysis.ts`. This acts as an in-memory FIFO queue so we only process one LLM analysis at a time.
-- **✅ Important:** Always validate the output! Even in JSON mode, Llama can hallucinate data structures. The output must instantly be passed through `seoReportSchema.parse()` (using Zod) which applies our defensive fallback values.
-- **❌ Avoid:** Do **NOT** remove or bypass the `acquireLock()` and `releaseLock()` mechanism in `lib/analysis.ts`. If multiple background jobs try to hit Groq at the same time, you will get HTTP 429 Rate Limit errors and jobs will fail.
+> [!IMPORTANT]
+> **Official-API-Safe Social Data**
+> Cadence never scrapes social platforms. `TrendProvider` (`lib/social/providers/trends.ts`) and `AnalyticsProvider` (`lib/social/providers/analytics.ts`) default to seeded mock data clearly labeled **"Demo data"** in the UI, and support CSV import or official API keys.
 
-### 3. Google PageSpeed Insights (PSI) API
-- **Purpose:** Used to perform technical SEO audits and fetch Core Web Vitals (Performance, Accessibility, Best Practices, SEO) for a given domain.
-- **Implementation Details:** It provides a generous free tier of 25,000 requests per day. We query both desktop and mobile strategies to get a complete technical picture.
-- **✅ Important:** Make sure to handle potential API timeouts, as PSI can sometimes take up to 20-30 seconds to evaluate a heavy webpage.
-- **❌ Avoid:** Do not loop over large arrays of URLs sequentially using PSI without artificial delays, or you might hit burst limits.
+---
 
-### 4. Open PageRank API
-- **Purpose:** Retrieves domain authority scores and high-level backlink metrics for competitor analysis.
-- **Implementation Details:** Free tier gives 10,000 requests per month. It's a simple, fast REST call that supplements the data we get from SERP results.
-- **✅ Important:** Cache these results locally where possible (e.g., in SQLite) if you are querying the same domain multiple times within a short period to save API credits.
+## 🔌 External Integrations
 
-### 5. Google Generative AI API (Gemini)
-- **Purpose:** An optional fallback LLM pipeline in case Groq experiences downtime or rate limits are exhausted.
-- **Implementation Details:** Uses the `@ai-sdk/google` provider.
-- **❌ Avoid:** Do not make this the primary inference engine unless necessary. While highly capable, Groq's LPU hardware currently provides the extreme speed (<5 seconds) that SEO Insight's UX relies on.
+1. **SerpAPI (`SERP_API_KEY`)** — `lib/scraper.ts` runs 4 parallel Google SERP vectors per domain: primary rankings + related searches + People Also Ask, third-party citations (`"domain" -site:domain`), competitors/alternatives, and indexed sub-pages (`site:domain`).
+2. **ScraperAPI (`SCRAPERAPI_API_KEY`)** — `lib/crawler/onpage.ts` runs a fast direct HTTP crawl first and automatically escalates to ScraperAPI (`render=true`) when blocked (`403`/`429`/login wall) or JS-rendered (`wordCount < 50`).
+3. **Bright Data (`BRIGHTDATA_API_KEY`)** — `lib/brightdata.ts` runs a bounded Perplexity dataset enrichment (`fetchBrightDataInsights`, 45s max wait) alongside SerpAPI and ScraperAPI.
+4. **Groq (`GROQ_API_KEY`) & Google Gemini (`GOOGLE_GENERATIVE_AI_API_KEY`)** — Fast structured JSON report generation (`llama-3.3-70b-versatile`) with Gemini fallback and interactive AI chat (`/api/chat`).
+5. **Google PageSpeed Insights (`GOOGLE_PSI_API_KEY`, optional)** — `lib/crawler/performance.ts` queries mobile + desktop PSI and falls back to live HTTP TTFB/timing estimates when PSI is rate-limited or timed out.
+6. **Open PageRank (`OPEN_PAGERANK_API_KEY`, optional)** — `lib/crawler/authority.ts` fetches domain authority with an algorithmic fallback when unavailable.
 
 ---
 
 ## 🚀 How to Run the Project Locally
 
-We have created an automated Python script to make launching the project as easy as possible. 
-
-### Method 1: The Automated Wizard (Recommended)
-Just open your terminal in the project root and run:
+### 1. Install Dependencies
 ```bash
-python setup.py
+pnpm install
 ```
-*This wizard will check your node version, create an environment file, install dependencies, and launch the server for you automatically.*
 
-### Method 2: Manual Setup
+### 2. Configure Environment Variables
+Copy `.env.example` to `.env` (for Prisma CLI) and `.env.local` (for Next.js):
+```bash
+cp .env.example .env
+cp .env.example .env.local
+```
 
-1. **Install Dependencies**  
-   We recommend using `pnpm`:
-   ```bash
-   pnpm install
-   ```
+Key variables:
+```env
+# Database (SQLite for local dev; swap to PostgreSQL for production)
+DATABASE_URL="file:./dev.db"
 
-2. **Setup Environment Variables**  
-   Create a `.env.local` file in the root directory and add your API keys:
-   ```env
-   # Bright Data API Key (Required for scraping)
-   BRIGHTDATA_API_KEY=your_brightdata_api_key_here
+# NextAuth (for Cadence /social-media/login)
+NEXTAUTH_SECRET="your-random-secret"
+NEXTAUTH_URL="http://localhost:3000"
 
-   # Groq API Key (Required for AI analysis - Get at https://console.groq.com)
-   GROQ_API_KEY=your_groq_api_key_here
-   ```
+# SEO Insight Scrapers & AI
+SERP_API_KEY="your_serpapi_key"
+SCRAPERAPI_API_KEY="your_scraperapi_key"
+BRIGHTDATA_API_KEY="your_brightdata_key"
+GROQ_API_KEY="your_groq_key"
+GOOGLE_GENERATIVE_AI_API_KEY="your_gemini_key"
 
-3. **Start the Development Server**
-   ```bash
-   pnpm dev
-   ```
-4. **Open the App**  
-   Navigate to [http://localhost:3000](http://localhost:3000) in your browser.
+# Optional Performance & Authority Keys
+GOOGLE_PSI_API_KEY=""
+OPEN_PAGERANK_API_KEY=""
+
+# Optional Official Social Trend APIs (Cadence)
+YOUTUBE_API_KEY=""
+REDDIT_CLIENT_ID=""
+REDDIT_CLIENT_SECRET=""
+GOOGLE_TRENDS_API_KEY=""
+```
+
+### 3. Initialize Prisma SQLite Database & Seed Demo Data
+```bash
+npx prisma generate
+npx prisma db push
+npx tsx prisma/seed.ts
+```
+
+### 4. Start the Development Server
+```bash
+pnpm dev
+```
+- **SEO Insight Dashboard**: [http://localhost:3000/dashboard](http://localhost:3000/dashboard)
+- **Cadence Social Media Manager**: [http://localhost:3000/social-media](http://localhost:3000/social-media) (demo login at `/social-media/login`: `demo@cadence.app` / `cadence123`)
+
+---
+
+## 🔄 Swapping Mock Providers for Real APIs (Cadence)
+
+- **Trends (`lib/social/providers/trends.ts`)**: Implement the `TrendProvider` interface (`getTrends(query)`) using official APIs (e.g., YouTube Data API, Reddit API) and return your provider from `getTrendProvider()` when env keys are configured.
+- **Analytics (`lib/social/providers/analytics.ts`)**: Implement the `AnalyticsProvider` interface (`getCreatorAnalytics(creatorId, days)`), or use the built-in **Import CSV** button on `/social-media/analytics` to load real exported metrics.
 
 ---
 
 ## 📂 Key Files to Know
 
-- `data/jobs.db`: The SQLite database. This is in `.gitignore` so local data doesn't get pushed.
-- `lib/analysis.ts`: The core brain of the app that coordinates Groq inference and database saving.
-- `lib/seo-schema.ts`: Contains the TypeScript interfaces and Zod validation logic.
-- `Docs/PROJECT_OVERVIEW.md`: A much deeper dive into the architectural decisions, future roadmap, and design system. Read this for a full deep dive!
+- `lib/crawler/` — Multi-agent crawlers (`onpage.ts`, `performance.ts`, `technical.ts`, `authority.ts`, `index.ts`, `types.ts`)
+- `lib/scraper.ts` & `lib/brightdata.ts` — SerpAPI 4-vector search & Bright Data Perplexity enrichment
+- `lib/analysis.ts`, `lib/scoring.ts`, `lib/seo-schema.ts` — AI orchestration, deterministic enrichment, unified scoring, confidence score, and Zod schemas
+- `app/dashboard/report/[id]/summary/` — Interactive report UI & `@media print` PDF export (`app/globals.css`)
+- `prisma/schema.prisma` & `prisma/seed.ts` — Cadence SQLite schema & demo data seeder
+- `app/social-media/` & `app/api/social/` — Cadence pages, NextAuth, and REST APIs
 
-Happy coding!
+---
+
+## 🗺️ Roadmap
+
+- Official OAuth publishing integrations (Meta Graph API, YouTube Data API, LinkedIn Marketing API)
+- AI caption & hashtag generator in Cadence wired to `GROQ_API_KEY`
+- Team role permissions & client approval workflows
+- PostgreSQL migration for multi-tenant cloud deployment
