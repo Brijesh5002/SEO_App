@@ -5,6 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Award, CheckCircle } from "lucide-react";
 import { SeoReport } from "@/lib/seo-schema";
+import { computeUnifiedSeoScores } from "@/lib/scoring";
 
 interface OverallScoreCardProps {
   seoReport: SeoReport;
@@ -16,12 +17,8 @@ export function OverallScoreCard({ seoReport }: OverallScoreCardProps) {
     return num.toLocaleString();
   };
 
-  // Calculate the actual score for gradient logic
-  const score = Math.round(
-    (seoReport?.summary?.overall_score ?? 0) < 1
-      ? (seoReport?.summary?.overall_score ?? 0) * 100
-      : (seoReport?.summary?.overall_score ?? 0)
-  );
+  // Use unified scoring engine so OverallScoreCard, ScoreHero, and SeobilityPanel always match
+  const score = computeUnifiedSeoScores(seoReport).overallScore;
 
   // Determine gradient color based on score
   const getScoreGradient = (score: number) => {

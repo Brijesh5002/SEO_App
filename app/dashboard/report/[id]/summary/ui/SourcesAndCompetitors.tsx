@@ -43,7 +43,7 @@ export function SourcesAndCompetitors({ seoReport }: Props) {
     <div className="grid lg:grid-cols-2 gap-6">
 
       {/* ── Sources donut ──────────────────────────────────────────── */}
-      <div className="glass rounded-2xl shadow-apple overflow-hidden">
+      <div className="glass rounded-2xl shadow-apple overflow-hidden print:break-inside-avoid">
         <div className="flex items-center gap-2.5 px-5 py-4 border-b border-border/60">
           <div className="size-8 rounded-lg bg-blue-500/10 flex items-center justify-center">
             <Globe className="size-4 text-blue-500" />
@@ -130,7 +130,7 @@ export function SourcesAndCompetitors({ seoReport }: Props) {
       </div>
 
       {/* ── Competitor bars ────────────────────────────────────────── */}
-      <div className="glass rounded-2xl shadow-apple overflow-hidden">
+      <div className="glass rounded-2xl shadow-apple overflow-hidden print:break-inside-avoid">
         <div className="flex items-center gap-2.5 px-5 py-4 border-b border-border/60">
           <div className="size-8 rounded-lg bg-orange-500/10 flex items-center justify-center">
             <Users className="size-4 text-orange-500" />

@@ -91,7 +91,7 @@ export function TechnicalPanel({ seoReport }: Props) {
           return (
             <div
               key={idx}
-              className={`p-4 rounded-xl border transition-all ${
+              className={`p-4 rounded-xl border transition-all print:break-inside-avoid ${
                 check.warning
                   ? "bg-red-500/10 border-red-500/25 text-red-500"
                   : check.pass

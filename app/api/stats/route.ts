@@ -2,6 +2,9 @@
 // GET /api/stats — Live aggregated dashboard metrics from storage
 import { NextResponse } from "next/server";
 import { getAllJobs } from "@/lib/db";
+import { computeUnifiedSeoScores } from "@/lib/scoring";
+
+export const dynamic = "force-dynamic";
 
 export interface DashboardStats {
   totalReports: number;
@@ -42,16 +45,17 @@ export async function GET() {
       ["pending", "running", "analyzing"].includes(j.status)
     );
 
-    // Calculate average SEO score from completed reports
+    // Calculate average SEO score from completed reports using unified scoring
     let scoreSum = 0;
     let scoreCount = 0;
     for (const job of completed) {
       try {
-        const report = job.seo_report as { summary?: { overall_seo_score?: number } } | null;
-        const score = report?.summary?.overall_seo_score;
-        if (typeof score === "number" && score >= 0 && score <= 100) {
-          scoreSum += score;
-          scoreCount++;
+        if (job.seo_report) {
+          const score = computeUnifiedSeoScores(job.seo_report).overallScore;
+          if (typeof score === "number" && score >= 0 && score <= 100) {
+            scoreSum += score;
+            scoreCount++;
+          }
         }
       } catch {
         // skip malformed reports
@@ -81,7 +85,11 @@ export async function GET() {
       successRate,
     };
 
-    return NextResponse.json(stats);
+    return NextResponse.json(stats, {
+      headers: {
+        "Cache-Control": "no-store, no-cache, must-revalidate",
+      },
+    });
   } catch (error) {
     console.error("[Stats] Failed to compute stats:", error);
     return NextResponse.json(ZERO_STATS);

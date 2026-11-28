@@ -1,0 +1,104 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String           @id @default(cuid())
+  email        String           @unique
+  name         String
+  passwordHash String
+  createdAt    DateTime         @default(now())
+  creators     CreatorProfile[]
+  savedTrends  SavedTrend[]
+  launcher     LauncherItem[]
+  tools        ToolPreference[]
+}
+
+model CreatorProfile {
+  id         String              @id @default(cuid())
+  userId     String
+  user       User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  handle     String
+  avatarUrl  String?
+  niche      String
+  platforms  String              // JSON array of platform names
+  createdAt  DateTime            @default(now())
+  posts      ScheduledPost[]
+  analytics  AnalyticsSnapshot[]
+}
+
+model ScheduledPost {
+  id               String         @id @default(cuid())
+  creatorId        String
+  creator          CreatorProfile @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  title            String
+  caption          String
+  platforms        String         // JSON array of platform names
+  hashtags         String         // JSON array of hashtag strings
+  mediaPlaceholder String?
+  status           String         @default("DRAFT") // IDEA | DRAFT | SCHEDULED | POSTED
+  scheduledAt      DateTime
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+}
+
+model SavedTrend {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platform  String
+  title     String
+  category  String
+  country   String
+  growthPct Int
+  volume    String
+  format    String
+  createdAt DateTime @default(now())
+}
+
+model LauncherItem {
+  id        String  @id @default(cuid())
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  key       String
+  name      String
+  url       String
+  category  String
+  isPinned  Boolean @default(false)
+  isCustom  Boolean @default(false)
+  sortOrder Int     @default(0)
+}
+
+model ToolPreference {
+  id          String  @id @default(cuid())
+  userId      String
+  user        User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  key         String
+  name        String
+  category    String
+  description String
+  url         String
+  isFavorite  Boolean @default(false)
+  isCustom    Boolean @default(false)
+}
+
+model AnalyticsSnapshot {
+  id             String         @id @default(cuid())
+  creatorId      String
+  creator        CreatorProfile @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  platform       String
+  date           DateTime
+  followers      Int
+  reach          Int
+  impressions    Int
+  engagementRate Float
+  avgViews       Int
+  demographics   String         // JSON object
+  topPosts       String         // JSON array
+}

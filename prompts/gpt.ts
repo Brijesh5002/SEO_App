@@ -37,6 +37,8 @@ CRITICAL RULES
 	•	Evidence-Based: Every claim must be backed by evidence from the sources array.
 	•	Structured Output: Return valid JSON matching the SeoReport interface exactly.
 	•	No Hallucination: If information is unavailable, use null or empty arrays.
+	•	Plain Text Formatting: NEVER wrap numbers or scores in LaTeX/math dollar signs (write "7/10" or "0/100", NEVER "$7/10$" or "$0/100$").
+	•	Fetch & API Status Awareness: Check FETCH & API STATUS DIAGNOSTICS. If On-Page Scrape is "blocked_or_restricted" or "partial_content", or if PageSpeed Insights is "unavailable"/"rate_limited"/"timeout", DO NOT claim "Excellent" or "High Score" unconditionally — explicitly note the partial/blocked scan in critical_issues and cap overall_score accordingly.
 	•	Source Attribution: Include source URLs and relevant quotes for all evidence.
 	•	Quote Accuracy: Only use quotes that are exactly present in the provided data—do not paraphrase.
 	•	Schema Compliance: Must include all required sections and fields. Missing sections will cause validation failure.

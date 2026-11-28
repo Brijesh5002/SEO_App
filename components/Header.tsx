@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChartBar, Sparkle } from "@phosphor-icons/react";
+import { ChartBar, GraduationCap, Sparkle } from "@phosphor-icons/react";
 import { ThemeToggle } from "./ThemeToggle";
 
 function Header() {
@@ -65,8 +65,26 @@ function Header() {
         {/* Divider */}
         <div className="w-px h-4 bg-border flex-shrink-0" />
 
-        {/* Theme toggle */}
-        <ThemeToggle />
+        {/* Social Media Management tab icon + Theme toggle */}
+        <div className="flex items-center gap-1.5">
+          <Link
+            href="/social-media"
+            aria-label="Social Media Management"
+            title="Social Media Management"
+            className={`
+              relative size-8 rounded-lg flex items-center justify-center
+              transition-all duration-200 overflow-hidden
+              focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50
+              ${pathname?.startsWith("/social-media")
+                ? "bg-primary/15 text-primary dark:bg-blue-500/15"
+                : "text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/8"
+              }
+            `}
+          >
+            <GraduationCap className="size-4" />
+          </Link>
+          <ThemeToggle />
+        </div>
       </div>
 
       {/* Bottom edge glow line — dark mode only */}

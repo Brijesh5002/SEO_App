@@ -33,6 +33,20 @@ function getMetricColor(metricVal: number, metricType: "lcp" | "cls" | "ttfb"): 
   return "text-foreground";
 }
 
+/** Formats a millisecond value safely: "0ms" anomaly or missing → "Unavailable" */
+function fmtMs(val: number | undefined | null, unit = "ms"): string {
+  if (val === undefined || val === null) return "Unavailable";
+  if (val === 0) return "Unavailable";
+  if (unit === "s") return `${(val / 1000).toFixed(2)}s`;
+  return `${val}${unit}`;
+}
+
+/** Formats a score safely: 0 or missing → "Unavailable" */
+function fmtScore(val: number | undefined | null): string | number {
+  if (val === undefined || val === null || val === 0) return "Unavailable";
+  return val;
+}
+
 export function PerformancePanel({ seoReport }: Props) {
   const [device, setDevice] = useState<"mobile" | "desktop">("mobile");
   const perf = seoReport?.performance;
@@ -40,7 +54,8 @@ export function PerformancePanel({ seoReport }: Props) {
   if (!perf) return null;
 
   const activeScore = device === "mobile" ? perf.mobile_score : perf.desktop_score;
-  const scoreColors = getScoreColors(activeScore);
+  const activeScoreDisplay = fmtScore(activeScore);
+  const scoreColors = getScoreColors(typeof activeScore === "number" && activeScore > 0 ? activeScore : 0);
 
   return (
     <div className="glass-strong rounded-2xl shadow-apple overflow-hidden border border-border/60">
@@ -51,11 +66,16 @@ export function PerformancePanel({ seoReport }: Props) {
             <Zap className="size-5" />
           </div>
           <div>
-            <h3 className="text-base font-semibold text-foreground">
+            <h3 className="text-base font-semibold text-foreground flex items-center gap-2 flex-wrap">
               Core Web Vitals & Performance
+              {perf.is_estimated && (
+                <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                  Live HTTP Estimate
+                </span>
+              )}
             </h3>
             <p className="text-xs text-muted-foreground">
-              Powered by Google PageSpeed Insights API & Lighthouse
+              {perf.status_reason || "Powered by Google PageSpeed Insights API & Lighthouse"}
             </p>
           </div>
         </div>
@@ -90,54 +110,69 @@ export function PerformancePanel({ seoReport }: Props) {
       {/* Main Grid */}
       <div className="p-6 grid lg:grid-cols-[220px_1fr] gap-6">
         {/* Score Ring / Card */}
-        <div className={`p-6 rounded-2xl border flex flex-col items-center justify-center text-center ${scoreColors.bg} ${scoreColors.border}`}>
+        <div className={`p-6 rounded-2xl border flex flex-col items-center justify-center text-center print:break-inside-avoid ${
+          typeof activeScoreDisplay === "number" ? `${scoreColors.bg} ${scoreColors.border}` : "bg-muted/30 border-border/40"
+        }`}>
           <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">
             {device} Score
           </span>
-          <span className={`text-5xl font-extrabold tabular-nums ${scoreColors.text}`}>
-            {activeScore || "—"}
+          <span className={`font-extrabold tabular-nums ${
+            typeof activeScoreDisplay === "number"
+              ? `text-5xl ${scoreColors.text}`
+              : "text-sm text-muted-foreground"
+          }`}>
+            {activeScoreDisplay}
           </span>
-          <span className="text-xs text-muted-foreground mt-1">out of 100</span>
+          {typeof activeScoreDisplay === "number" && (
+            <span className="text-xs text-muted-foreground mt-1">out of 100</span>
+          )}
+          {typeof activeScoreDisplay !== "number" && (
+            <span className="text-[10px] text-muted-foreground/80 mt-1 leading-snug">
+              {seoReport?.diagnostics?.source_statuses?.performance?.reason || "PageSpeed data unavailable"}
+            </span>
+          )}
         </div>
 
         {/* Metrics Grid */}
         <div className="grid sm:grid-cols-2 md:grid-cols-4 gap-3">
-          <div className="p-3.5 rounded-xl bg-background/50 border border-border/50">
+          <div className="p-3.5 rounded-xl bg-background/50 border border-border/50 print:break-inside-avoid">
             <span className="text-[11px] font-medium text-muted-foreground block mb-1">
               LCP (Largest Contentful)
             </span>
-            <span className={`text-lg font-bold tabular-nums ${getMetricColor(perf.lcp_ms, "lcp")}`}>
-              {perf.lcp_ms ? `${(perf.lcp_ms / 1000).toFixed(2)}s` : "—"}
+            <span className={`text-lg font-bold tabular-nums ${perf.lcp_ms && perf.lcp_ms > 0 ? getMetricColor(perf.lcp_ms, "lcp") : "text-muted-foreground"}`}>
+              {fmtMs(perf.lcp_ms, "s")}
             </span>
             <span className="text-[10px] text-muted-foreground block mt-0.5">Target: &lt; 2.5s</span>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-background/50 border border-border/50">
+          <div className="p-3.5 rounded-xl bg-background/50 border border-border/50 print:break-inside-avoid">
             <span className="text-[11px] font-medium text-muted-foreground block mb-1">
               CLS (Layout Shift)
             </span>
-            <span className={`text-lg font-bold tabular-nums ${getMetricColor(perf.cls, "cls")}`}>
-              {perf.cls !== undefined ? perf.cls : "—"}
+            <span className={`text-lg font-bold tabular-nums ${
+              perf.cls !== undefined && perf.cls !== null ? getMetricColor(perf.cls, "cls") : "text-muted-foreground"
+            }`}>
+              {perf.cls !== undefined && perf.cls !== null ? perf.cls : "Unavailable"}
             </span>
             <span className="text-[10px] text-muted-foreground block mt-0.5">Target: &lt; 0.1</span>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-background/50 border border-border/50">
+          <div className="p-3.5 rounded-xl bg-background/50 border border-border/50 print:break-inside-avoid">
             <span className="text-[11px] font-medium text-muted-foreground block mb-1">
               TTFB (Time to First Byte)
             </span>
-            <span className={`text-lg font-bold tabular-nums ${getMetricColor(perf.ttfb_ms, "ttfb")}`}>
-              {perf.ttfb_ms ? `${perf.ttfb_ms}ms` : "—"}
+            <span className={`text-lg font-bold tabular-nums ${perf.ttfb_ms && perf.ttfb_ms > 0 ? getMetricColor(perf.ttfb_ms, "ttfb") : "text-muted-foreground"}`}>
+              {fmtMs(perf.ttfb_ms)}
             </span>
             <span className="text-[10px] text-muted-foreground block mt-0.5">Target: &lt; 800ms</span>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-background/50 border border-border/50">
+          <div className="p-3.5 rounded-xl bg-background/50 border border-border/50 print:break-inside-avoid">
             <span className="text-[11px] font-medium text-muted-foreground block mb-1">
               FCP (First Contentful)
             </span>
-            <span className="text-lg font-bold text-foreground tabular-nums">
-              {perf.fcp_ms ? `${(perf.fcp_ms / 1000).toFixed(2)}s` : "—"}
+            <span className={`text-lg font-bold tabular-nums ${perf.fcp_ms && perf.fcp_ms > 0 ? "text-foreground" : "text-muted-foreground"}`}>
+              {fmtMs(perf.fcp_ms, "s")}
             </span>
             <span className="text-[10px] text-muted-foreground block mt-0.5">Target: &lt; 1.8s</span>
           </div>

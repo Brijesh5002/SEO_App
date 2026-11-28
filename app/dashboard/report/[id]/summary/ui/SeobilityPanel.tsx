@@ -2,6 +2,7 @@
 
 import React from "react";
 import { SeoReport } from "@/lib/seo-schema";
+import { computeUnifiedSeoScores } from "@/lib/scoring";
 import {
   Sparkles,
   AlertTriangle,
@@ -21,37 +22,17 @@ interface Props {
 export function SeobilityPanel({ seoReport }: Props) {
   const meta = seoReport?.meta;
   const tech = seoReport?.technical;
-  const perf = seoReport?.performance;
   const kw = seoReport?.keywords;
 
-  // Calculate Seobility Pillar Scores
-  const techMetaScore = Math.min(
-    100,
-    (tech?.is_https ? 20 : 0) +
-      (tech?.ssl_valid ? 20 : 0) +
-      (tech?.has_robots_txt ? 20 : 0) +
-      (tech?.has_sitemap ? 20 : 0) +
-      (tech?.has_structured_data ? 20 : 10)
-  );
-
-  const structureScore = Math.min(
-    100,
-    (tech?.has_sitemap ? 30 : 15) +
-      (tech?.response_code === 200 ? 30 : 10) +
-      (tech?.has_hreflang ? 20 : 10) +
-      20
-  );
-
-  const contentScore = Math.min(
-    100,
-    perf?.mobile_score
-      ? Math.round(perf.mobile_score * 0.7 + 30)
-      : 0
-  );
-
-  const overallHealth = Math.round(
-    (techMetaScore * 0.35 + structureScore * 0.30 + contentScore * 0.35)
-  );
+  // Use unified scoring engine so Seobility SEO Health Score & 3 Pillars match ScoreHero 100%
+  const {
+    overallScore: overallHealth,
+    techMetaScore,
+    structureScore,
+    contentScore,
+    contentScoreUnavailable,
+    healthLabel,
+  } = computeUnifiedSeoScores(seoReport);
 
   // Extract top keywords for table
   const contentKeywords = kw?.content_keywords ?? [];
@@ -92,7 +73,7 @@ export function SeobilityPanel({ seoReport }: Props) {
             </span>
           </div>
           <span className="text-xs font-medium text-purple-400 mt-1">
-            {overallHealth >= 80 ? "Excellent Optimization" : overallHealth >= 60 ? "Good — Minor Issues" : "Needs Optimization"}
+            {healthLabel}
           </span>
         </div>
 
@@ -137,16 +118,28 @@ export function SeobilityPanel({ seoReport }: Props) {
             <div className="flex items-center justify-between text-xs font-medium text-foreground mb-1.5">
               <span className="flex items-center gap-2">
                 <Gauge className="size-3.5 text-green-500" />
-                Content Quality & Core Web Vitals
+                Content Quality &amp; Core Web Vitals
+                {contentScoreUnavailable && (
+                  <span className="text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-500 border border-amber-500/20">
+                    Data unavailable
+                  </span>
+                )}
               </span>
-              <span className="font-bold tabular-nums">{contentScore}%</span>
+              <span className={`font-bold tabular-nums ${contentScoreUnavailable ? "text-muted-foreground" : ""}`}>
+                {contentScoreUnavailable ? "N/A" : `${contentScore}%`}
+              </span>
             </div>
             <div className="h-2 w-full rounded-full bg-muted/40 overflow-hidden">
               <div
-                className="h-full rounded-full bg-green-500 transition-all duration-500"
-                style={{ width: `${contentScore}%` }}
+                className={`h-full rounded-full transition-all duration-500 ${contentScoreUnavailable ? "bg-muted" : "bg-green-500"}`}
+                style={{ width: contentScoreUnavailable ? "0%" : `${contentScore}%` }}
               />
             </div>
+            {contentScoreUnavailable && (
+              <p className="text-[10px] text-muted-foreground/70 mt-1">
+                PageSpeed Insights data was not returned. Run a Lighthouse audit to populate this pillar.
+              </p>
+            )}
           </div>
         </div>
       </div>
@@ -203,7 +196,7 @@ export function SeobilityPanel({ seoReport }: Props) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/40">
-                {contentKeywords.slice(0, 8).map((k, idx) => (
+                {contentKeywords.slice(0, 30).map((k, idx) => (
                   <tr key={idx} className="hover:bg-muted/20 transition-colors">
                     <td className="px-4 py-3 font-semibold text-foreground flex items-center gap-2">
                       <FileText className="size-3.5 text-primary" />
@@ -219,7 +212,7 @@ export function SeobilityPanel({ seoReport }: Props) {
                         {k.intent ?? "informational"}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-muted-foreground truncate max-w-xs">
+                    <td className="px-4 py-3 text-muted-foreground break-all max-w-xs">
                       {k.evidence?.[0]?.quote || k.evidence?.[0]?.url || "High frequency on main page"}
                     </td>
                   </tr>
@@ -243,8 +236,8 @@ export function SeobilityPanel({ seoReport }: Props) {
             ))}
           </div>
         ) : (
-          <div className="p-4 text-center text-xs text-muted-foreground bg-muted/20 rounded-xl">
-            Keyword density analysis processed cleanly.
+          <div className="p-4 text-center text-xs text-amber-600 dark:text-amber-400 bg-amber-500/8 border border-amber-500/20 rounded-xl">
+            No primary keywords or themes were extracted ({seoReport?.diagnostics?.scrape_reason || "target page returned empty, blocked, or JS-only content"}).
           </div>
         )}
       </div>

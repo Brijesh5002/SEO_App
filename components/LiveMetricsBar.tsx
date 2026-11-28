@@ -88,7 +88,7 @@ export function LiveMetricsBar() {
   const fetchStats = useCallback(async () => {
     setIsRefreshing(true);
     try {
-      const res = await fetch("/api/stats");
+      const res = await fetch("/api/stats", { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
         setStats({
@@ -102,17 +102,33 @@ export function LiveMetricsBar() {
         setLastRefresh(new Date());
       }
     } catch {
-      // API unavailable — keep zeros
+      // API unavailable — keep current state
     } finally {
       setIsRefreshing(false);
     }
   }, []);
 
+  // Adaptive polling: 2s when jobs are actively running, 5s when idle
+  // + immediate refresh on custom "seo-stats-refresh" events or tab focus
   useEffect(() => {
     fetchStats();
-    const id = setInterval(fetchStats, 10_000);
-    return () => clearInterval(id);
-  }, [fetchStats]);
+    const intervalMs = stats.activeJobs > 0 ? 2_000 : 5_000;
+    const id = setInterval(fetchStats, intervalMs);
+
+    const onRefresh = () => { fetchStats(); };
+    const onVisibility = () => { if (!document.hidden) fetchStats(); };
+
+    window.addEventListener("seo-stats-refresh", onRefresh);
+    window.addEventListener("focus", onRefresh);
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      clearInterval(id);
+      window.removeEventListener("seo-stats-refresh", onRefresh);
+      window.removeEventListener("focus", onRefresh);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [fetchStats, stats.activeJobs]);
 
   const tiles: TileProps[] = [
     {
@@ -165,7 +181,9 @@ export function LiveMetricsBar() {
             <span className="relative inline-flex size-2 rounded-full bg-green-500" />
           </span>
           <span className="text-xs font-semibold text-foreground">Live Analytics</span>
-          <span className="text-[10px] text-muted-foreground">· real-time · auto-refreshes every 10s</span>
+          <span className="text-[10px] text-muted-foreground">
+            · real-time · {stats.activeJobs > 0 ? "syncing every 2s" : "auto-refreshes every 5s"}
+          </span>
         </div>
         <div className="flex items-center gap-2">
           {lastRefresh && (

@@ -1,19 +1,25 @@
 // lib/crawler/authority.ts
 // Agent 4: Open PageRank API + Algorithmic Domain Authority Fallback
-// Guaranteed non-zero domain authority score (0–10 scale)
+import { ApiSourceStatus } from "./types";
 
 export interface AuthorityData {
   pageRank: number;          // 0–10 integer scale
   pageRankDecimal: number;   // exact decimal e.g. 7.43
   domainPresence: boolean;   // true if domain is indexed
   globalRank: number | null; // global traffic rank estimate
+  status: ApiSourceStatus;
+  statusReason: string;
+  isEstimated: boolean;
 }
 
 export const ZERO_AUTHORITY: AuthorityData = {
-  pageRank: 5,
-  pageRankDecimal: 5.0,
-  domainPresence: true,
-  globalRank: 10000,
+  pageRank: 0,
+  pageRankDecimal: 0,
+  domainPresence: false,
+  globalRank: null,
+  status: "unavailable",
+  statusReason: "Authority data unavailable",
+  isEstimated: true,
 };
 
 function extractDomain(url: string): string {
@@ -25,14 +31,17 @@ function extractDomain(url: string): string {
 }
 
 /**
- * Algorithmic authority score calculation for fallback when external API returns 403/error
+ * Algorithmic authority score calculation for fallback when external API is unavailable
  */
-function calculateAlgorithmicAuthority(domain: string): AuthorityData {
+function calculateAlgorithmicAuthority(domain: string, fallbackReason: string): AuthorityData {
   const clean = domain.toLowerCase().trim();
 
   // Known top-tier authority domain overrides
   const topTier: Record<string, number> = {
     "google.com": 10.0,
+    "facebook.com": 9.9,
+    "instagram.com": 9.7,
+    "linkedin.com": 9.8,
     "apple.com": 9.8,
     "shopify.com": 9.1,
     "vercel.com": 8.5,
@@ -53,6 +62,9 @@ function calculateAlgorithmicAuthority(domain: string): AuthorityData {
       pageRankDecimal: dec,
       domainPresence: true,
       globalRank: dec > 9.5 ? 100 : dec > 9.0 ? 500 : 2500,
+      status: "unavailable",
+      statusReason: `${fallbackReason} — using algorithmic estimate`,
+      isEstimated: true,
     };
   }
 
@@ -78,6 +90,9 @@ function calculateAlgorithmicAuthority(domain: string): AuthorityData {
     pageRankDecimal,
     domainPresence: true,
     globalRank: Math.round(100000 - pageRankDecimal * 8500),
+    status: "unavailable",
+    statusReason: `${fallbackReason} — using algorithmic estimate`,
+    isEstimated: true,
   };
 }
 
@@ -87,6 +102,7 @@ function calculateAlgorithmicAuthority(domain: string): AuthorityData {
 export async function crawlAuthority(url: string): Promise<AuthorityData> {
   const domain = extractDomain(url);
   const apiKey = process.env.OPEN_PAGERANK_API_KEY;
+  let fallbackReason = "OPEN_PAGERANK_API_KEY not configured";
 
   if (apiKey) {
     try {
@@ -110,14 +126,25 @@ export async function crawlAuthority(url: string): Promise<AuthorityData> {
             pageRankDecimal: Math.round(entry.page_rank_decimal * 100) / 100,
             domainPresence: entry.status_code === 200,
             globalRank: typeof entry.rank === "number" ? entry.rank : null,
+            status: "ok",
+            statusReason: `Open PageRank API returned ${entry.page_rank_decimal}/10`,
+            isEstimated: false,
           };
         }
+        fallbackReason = "Open PageRank API returned empty or zero score";
+      } else {
+        fallbackReason = res.status === 429
+          ? "Open PageRank API rate-limited (HTTP 429)"
+          : `Open PageRank API returned HTTP ${res.status}`;
       }
-    } catch {
-      // API call failed — fall through to algorithmic calculator
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      fallbackReason = /abort|timeout/i.test(msg)
+        ? "Open PageRank API timed out"
+        : `Open PageRank API error (${msg})`;
     }
   }
 
-  // Algorithmic fallback
-  return calculateAlgorithmicAuthority(domain);
+  console.warn(`[Authority] ${domain} -> ${fallbackReason}`);
+  return calculateAlgorithmicAuthority(domain, fallbackReason);
 }

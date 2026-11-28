@@ -19,8 +19,21 @@ interface Section {
   itemBorder: string;
 }
 
+function sanitizeText(text: string): string {
+  return text
+    .replace(/\$([0-9]+(?:\.[0-9]+)?\s*(?:\/\s*[0-9]+|%|ms|s)?)\$/g, "$1")
+    .replace(/\bOms\b/g, "0ms");
+}
+
 export function InsightsPanel({ seoReport }: Props) {
   const summary = seoReport?.summary;
+  const diag = seoReport?.diagnostics;
+  const scrapeBlocked = diag?.scrape_status === "blocked_or_restricted";
+  const hasMissingPerf = !seoReport?.performance?.mobile_score || seoReport.performance.mobile_score === 0;
+
+  const filteredStrengths = (summary?.key_strengths ?? [])
+    .filter((s) => !(scrapeBlocked || hasMissingPerf) || !/\b(high score|excellent overall|perfect score|all checks passed)\b/i.test(s))
+    .map(sanitizeText);
 
   const sections: Section[] = [
     {
@@ -28,7 +41,7 @@ export function InsightsPanel({ seoReport }: Props) {
       icon: CheckCircle2,
       iconBg: "bg-green-500/10",
       iconColor: "text-green-500",
-      items: summary?.key_strengths ?? [],
+      items: filteredStrengths,
       dotColor: "bg-green-500",
       itemBg: "bg-green-500/5",
       itemBorder: "border-green-500/15",
@@ -38,7 +51,7 @@ export function InsightsPanel({ seoReport }: Props) {
       icon: AlertTriangle,
       iconBg: "bg-red-500/10",
       iconColor: "text-red-500",
-      items: summary?.critical_issues ?? [],
+      items: (summary?.critical_issues ?? []).map(sanitizeText),
       dotColor: "bg-red-500",
       itemBg: "bg-red-500/5",
       itemBorder: "border-red-500/15",
@@ -48,7 +61,7 @@ export function InsightsPanel({ seoReport }: Props) {
       icon: Zap,
       iconBg: "bg-amber-500/10",
       iconColor: "text-amber-500",
-      items: summary?.quick_wins ?? [],
+      items: (summary?.quick_wins ?? []).map(sanitizeText),
       dotColor: "bg-amber-500",
       itemBg: "bg-amber-500/5",
       itemBorder: "border-amber-500/15",
@@ -58,7 +71,7 @@ export function InsightsPanel({ seoReport }: Props) {
       icon: ArrowRight,
       iconBg: "bg-blue-500/10",
       iconColor: "text-blue-500",
-      items: summary?.long_term_opportunities ?? [],
+      items: (summary?.long_term_opportunities ?? []).map(sanitizeText),
       dotColor: "bg-blue-500",
       itemBg: "bg-blue-500/5",
       itemBorder: "border-blue-500/15",
@@ -78,13 +91,14 @@ export function InsightsPanel({ seoReport }: Props) {
   return (
     <div className="grid sm:grid-cols-2 gap-6">
       {sections.map(({ title, icon: Icon, iconBg, iconColor, items, dotColor, itemBg, itemBorder }) => (
-        <div key={title} className="glass rounded-2xl shadow-apple overflow-hidden">
+        <div key={title} className="glass rounded-2xl shadow-apple overflow-hidden print:break-inside-avoid">
           <div className="flex items-center gap-2.5 px-5 py-4 border-b border-border/60">
             <div className={`size-8 rounded-lg ${iconBg} flex items-center justify-center flex-shrink-0`}>
               <Icon className={`size-4 ${iconColor}`} />
             </div>
             <div>
               <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+              {/* Count reflects exactly the items rendered below */}
               <p className="text-xs text-muted-foreground">{items.length} item{items.length !== 1 ? "s" : ""}</p>
             </div>
           </div>
@@ -92,10 +106,10 @@ export function InsightsPanel({ seoReport }: Props) {
             {items.map((item, i) => (
               <li
                 key={i}
-                className={`flex items-start gap-3 p-3 rounded-xl border ${itemBg} ${itemBorder}`}
+                className={`flex items-start gap-3 p-3 rounded-xl border ${itemBg} ${itemBorder} print:break-inside-avoid`}
               >
                 <span className={`size-2 rounded-full ${dotColor} mt-1.5 flex-shrink-0`} />
-                <span className="text-sm text-foreground leading-relaxed">{item}</span>
+                <span className="text-sm text-foreground leading-relaxed break-words">{item}</span>
               </li>
             ))}
           </ul>

@@ -4,7 +4,8 @@ import { resolveUrl, crawlOnPage, OnPageData } from "./onpage";
 import { crawlPerformance, PerformanceData, ZERO_PERFORMANCE } from "./performance";
 import { crawlTechnical, TechnicalData, ZERO_TECHNICAL } from "./technical";
 import { crawlAuthority, AuthorityData, ZERO_AUTHORITY } from "./authority";
-import { scrapeSerp, SerpData } from "../scraper";
+import { scrapeSerp, scrapeDomainMentions, scrapeCompetitorSerp, scrapeSiteIndex, SerpData } from "../scraper";
+import { fetchBrightDataInsights, BrightDataInsights } from "../brightdata";
 
 export interface FullCrawlResult {
   targetInput: string;
@@ -15,10 +16,14 @@ export interface FullCrawlResult {
   technical: TechnicalData;
   authority: AuthorityData;
   serp: SerpData;
+  mentions: SerpData;
+  competitorsSerp: SerpData;
+  sitePages: SerpData;
+  brightdata: BrightDataInsights;
 }
 
 /**
- * Execute all 4 crawl agents concurrently for a target input string (URL or Brand).
+ * Execute all crawl agents concurrently (ScraperAPI, 4x SerpAPI vectors, Bright Data, PSI, Technical, Authority).
  */
 export async function runFullCrawl(input: string): Promise<FullCrawlResult> {
   console.log(`[Crawler] Starting full agentic crawl for: "${input}"`);
@@ -27,18 +32,29 @@ export async function runFullCrawl(input: string): Promise<FullCrawlResult> {
   const resolvedUrl = await resolveUrl(input);
   console.log(`[Crawler] Resolved input "${input}" to URL: ${resolvedUrl}`);
 
-  // Run all 5 agents in parallel with Promise.allSettled for maximum resilience
-  const [onpageRes, perfRes, techRes, authRes, serpRes] = await Promise.allSettled([
+  // Run all 9 agents in parallel with Promise.allSettled for maximum depth & resilience
+  const [onpageRes, perfRes, techRes, authRes, serpRes, mentionsRes, compSerpRes, siteIdxRes, bdRes] = await Promise.allSettled([
     crawlOnPage(resolvedUrl),
     crawlPerformance(resolvedUrl),
     crawlTechnical(resolvedUrl),
     crawlAuthority(resolvedUrl),
     scrapeSerp(input),
+    scrapeDomainMentions(resolvedUrl),
+    scrapeCompetitorSerp(resolvedUrl),
+    scrapeSiteIndex(resolvedUrl),
+    fetchBrightDataInsights(input),
   ]);
 
-  const onpage = onpageRes.status === "fulfilled" ? onpageRes.value : {
+  const onpage: OnPageData = onpageRes.status === "fulfilled" ? onpageRes.value : {
     url: resolvedUrl,
     resolvedUrl,
+    httpStatus: 0,
+    responseHeaders: {},
+    scrapeStatus: "error",
+    statusReason: onpageRes.reason instanceof Error ? onpageRes.reason.message : "On-page crawl promise rejected",
+    fetchMethod: "direct",
+    needsJsRendering: false,
+    charCount: 0,
     title: input,
     metaDescription: null,
     h1: [],
@@ -63,12 +79,29 @@ export async function runFullCrawl(input: string): Promise<FullCrawlResult> {
     contentSnippet: "",
     keywordsInTitle: [],
     keywordsInMeta: [],
+    keywordsInHeadings: [],
+    keywordsInBody: [],
+    socialLinks: [],
   };
 
   const performance = perfRes.status === "fulfilled" ? perfRes.value : ZERO_PERFORMANCE;
   const technical   = techRes.status === "fulfilled" ? techRes.value : ZERO_TECHNICAL;
   const authority   = authRes.status === "fulfilled" ? authRes.value : ZERO_AUTHORITY;
-  const serp        = serpRes.status === "fulfilled" ? serpRes.value : { keyword: input, results: [] };
+  const serp        = serpRes.status === "fulfilled"
+    ? serpRes.value
+    : { keyword: input, results: [], relatedKeywords: [], peopleAlsoAsk: [], status: "error" as const, statusReason: "SERP promise rejected" };
+  const mentions    = mentionsRes.status === "fulfilled"
+    ? mentionsRes.value
+    : { keyword: input, results: [], relatedKeywords: [], peopleAlsoAsk: [], status: "error" as const, statusReason: "Mentions promise rejected" };
+  const competitorsSerp = compSerpRes.status === "fulfilled"
+    ? compSerpRes.value
+    : { keyword: input, results: [], relatedKeywords: [], peopleAlsoAsk: [], status: "error" as const, statusReason: "Competitors SERP promise rejected" };
+  const sitePages = siteIdxRes.status === "fulfilled"
+    ? siteIdxRes.value
+    : { keyword: input, results: [], relatedKeywords: [], peopleAlsoAsk: [], status: "error" as const, statusReason: "Site index SERP promise rejected" };
+  const brightdata  = bdRes.status === "fulfilled"
+    ? bdRes.value
+    : { answerText: "", sources: [], status: "error" as const, statusReason: "Bright Data promise rejected" };
 
   // Merge technical structured data check with onpage schema check
   technical.hasStructuredData = onpage.schemaTypes.length > 0;
@@ -85,6 +118,10 @@ export async function runFullCrawl(input: string): Promise<FullCrawlResult> {
     technical,
     authority,
     serp,
+    mentions,
+    competitorsSerp,
+    sitePages,
+    brightdata,
   };
 }
 
@@ -92,7 +129,64 @@ export async function runFullCrawl(input: string): Promise<FullCrawlResult> {
  * Format FullCrawlResult into structured raw results for Groq AI analysis
  */
 export function formatCrawlResultForAnalysis(crawl: FullCrawlResult) {
-  const { onpage, performance, technical, authority, serp } = crawl;
+  const { onpage, performance, technical, authority, serp, mentions, competitorsSerp, sitePages, brightdata } = crawl;
+
+  // ── Enrich content when the page is JS-rendered or has minimal body text ──
+  // For sites like google.com the Cheerio static scrape returns near-zero body
+  // text because all UI is client-side. We supplement with:
+  //   • SERP snippets (DuckDuckGo organic results for the domain keyword)
+  //   • H1/H2/H3 headings extracted from the crawl
+  //   • Meta title + description
+  //   • og:title + og:description
+  // This gives the LLM enough signal to extract meaningful keywords.
+  const isContentSparse = onpage.wordCount < 150 || onpage.isJsRendered;
+
+  // Build an enriched content block from all available signals
+  const enrichedContent = [
+    onpage.title         ? `Page Title: ${onpage.title}` : null,
+    onpage.metaDescription ? `Meta Description: ${onpage.metaDescription}` : null,
+    onpage.ogTitle        ? `OG Title: ${onpage.ogTitle}` : null,
+    onpage.ogDescription  ? `OG Description: ${onpage.ogDescription}` : null,
+    onpage.h1.length      ? `H1 Headings: ${onpage.h1.join(" | ")}` : null,
+    onpage.h2.length      ? `H2 Headings: ${onpage.h2.slice(0, 10).join(" | ")}` : null,
+    onpage.h3.length      ? `H3 Headings: ${onpage.h3.slice(0, 10).join(" | ")}` : null,
+    // If the page had real body content, include it
+    (!isContentSparse && onpage.contentSnippet)
+      ? `Page Body Snippet:\n${onpage.contentSnippet}`
+      : null,
+    // For sparse/JS-rendered pages, supplement with SERP descriptions & related keywords
+    isContentSparse && serp.results.length > 0
+      ? `\nSERP ORGANIC RESULTS for "${serp.keyword}" (use these snippets to infer keywords):\n${
+          serp.results.slice(0, 10).map(r =>
+            `${r.position}. ${r.title} — ${r.snippet}`
+          ).join("\n")
+        }`
+      : null,
+    serp.relatedKeywords?.length > 0
+      ? `RELATED GOOGLE SEARCH KEYWORDS (SerpAPI): ${serp.relatedKeywords.join(", ")}`
+      : null,
+    serp.peopleAlsoAsk?.length > 0
+      ? `PEOPLE ALSO ASK QUESTIONS (SerpAPI): ${serp.peopleAlsoAsk.join(" | ")}`
+      : null,
+    serp.knowledgeGraph?.description
+      ? `KNOWLEDGE GRAPH (${serp.knowledgeGraph.title || serp.keyword}): ${serp.knowledgeGraph.description}`
+      : null,
+    mentions.results.length > 0
+      ? `THIRD-PARTY WEB CITATIONS & MENTIONS (SerpAPI):\n${mentions.results.slice(0, 20).map((r) => `${r.position}. [${r.title}](${r.url}) — ${r.snippet}`).join("\n")}`
+      : null,
+    competitorsSerp.results.length > 0
+      ? `COMPETITORS & ALTERNATIVES SERP (SerpAPI):\n${competitorsSerp.results.slice(0, 15).map((r) => `${r.position}. [${r.title}](${r.url}) — ${r.snippet}`).join("\n")}`
+      : null,
+    sitePages.results.length > 0
+      ? `INDEXED SITE PAGES (site: SerpAPI):\n${sitePages.results.slice(0, 15).map((r) => `${r.position}. [${r.title}](${r.url}) — ${r.snippet}`).join("\n")}`
+      : null,
+    onpage.keywordsInBody?.length > 0
+      ? `TOP ON-PAGE BODY KEYWORDS & BIGRAMS: ${onpage.keywordsInBody.join(", ")}`
+      : null,
+    brightdata.answerText
+      ? `BRIGHT DATA PERPLEXITY WEB INTELLIGENCE:\n${brightdata.answerText.slice(0, 8000)}`
+      : null,
+  ].filter(Boolean).join("\n\n");
 
   return [
     {
@@ -102,13 +196,24 @@ export function formatCrawlResultForAnalysis(crawl: FullCrawlResult) {
       answer_text: `
 SITE OVERVIEW:
 URL: ${crawl.resolvedUrl}
+HTTP Status: ${onpage.httpStatus}
+Scrape Status: ${onpage.scrapeStatus} (${onpage.statusReason})
 Title: ${onpage.title ?? "Missing"}
 Meta Description: ${onpage.metaDescription ?? "Missing"}
 Canonical URL: ${onpage.canonicalUrl ?? "Missing"}
 Language: ${onpage.lang ?? "Not specified"}
-Word Count: ${onpage.wordCount} words
+Word Count: ${onpage.wordCount} words (${onpage.charCount} chars)${isContentSparse ? " (NOTE: low word count — page is blocked, login-walled, or JS-rendered; use SERP data and meta signals for keyword extraction)" : ""}
 Image Count: ${onpage.imageCount} (Missing alt tags: ${onpage.imagesWithoutAlt})
 Internal Links: ${onpage.internalLinks} | External Links: ${onpage.externalLinks}
+JS-Rendered: ${onpage.isJsRendered ? "Yes" : "No"} (Headless Browser Needed: ${onpage.needsJsRendering ? "Yes" : "No"})
+
+FETCH & API STATUS DIAGNOSTICS:
+On-Page Scrape (${onpage.fetchMethod}): ${onpage.scrapeStatus} — ${onpage.statusReason}
+Technical Crawl: ${technical.status} — ${technical.statusReason}
+PageSpeed Insights: ${performance.status} — ${performance.statusReason}
+Domain Authority (Open PageRank): ${authority.status}${authority.isEstimated ? " (estimated)" : ""} — ${authority.statusReason}
+Organic SERP Scraper (SerpAPI): ${serp.status} — ${serp.statusReason}
+Bright Data Perplexity Research: ${brightdata.status} — ${brightdata.statusReason}
 
 HEADINGS STRUCTURE:
 H1 Tags: ${onpage.h1.join(" | ") || "None"}
@@ -139,10 +244,10 @@ Open PageRank Score: ${authority.pageRank}/10 (Decimal: ${authority.pageRankDeci
 Domain Indexed in PageRank: ${authority.domainPresence ? "Yes" : "No"}
 
 LIVE ORGANIC SERP RANKINGS (Target: "${serp.keyword}"):
-${serp.results.map((r) => `${r.position}. [${r.title}](${r.url}) - ${r.snippet}`).join("\n")}
+${serp.results.map((r) => `${r.position}. [${r.title}](${r.url}) - ${r.snippet}`).join("\n") || "No SERP data available"}
 
-CONTENT PREVIEW / SNIPPET:
-${onpage.contentSnippet}
+CONTENT & KEYWORD SIGNALS (use ALL of the following for keyword extraction):
+${enrichedContent}
       `.trim(),
       sources: [
         {
@@ -160,10 +265,30 @@ ${onpage.contentSnippet}
           url: `${new URL(crawl.resolvedUrl).origin}/robots.txt`,
           description: `Crawl rules for ${crawl.resolvedUrl}`,
         }] : []),
-        ...serp.results.slice(0, 8).map((r) => ({
+        ...serp.results.slice(0, 20).map((r) => ({
           title: r.title,
           url: r.url,
           description: r.snippet
+        })),
+        ...mentions.results.slice(0, 20).map((r) => ({
+          title: r.title,
+          url: r.url,
+          description: r.snippet
+        })),
+        ...competitorsSerp.results.slice(0, 10).map((r) => ({
+          title: r.title,
+          url: r.url,
+          description: r.snippet,
+        })),
+        ...sitePages.results.slice(0, 10).map((r) => ({
+          title: r.title,
+          url: r.url,
+          description: r.snippet,
+        })),
+        ...brightdata.sources.slice(0, 15).map((s) => ({
+          title: s.title,
+          url: s.url,
+          description: s.description,
         }))
       ],
     },

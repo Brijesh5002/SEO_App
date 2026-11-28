@@ -22,6 +22,12 @@ const IMPACT_COLOR: Record<string, string> = {
   low:    "text-muted-foreground bg-muted/50",
 };
 
+function sanitizeText(text: string): string {
+  return text
+    .replace(/\$([0-9]+(?:\.[0-9]+)?\s*(?:\/\s*[0-9]+|%|ms|s)?)\$/g, "$1")
+    .replace(/\bOms\b/g, "0ms");
+}
+
 export function RecommendationsPanel({ seoReport }: Props) {
   const [expanded, setExpanded] = useState<number | null>(null);
   const recs = seoReport?.recommendations ?? [];
@@ -57,7 +63,7 @@ export function RecommendationsPanel({ seoReport }: Props) {
             const isOpen = expanded === i;
 
             return (
-              <div key={i} className={`${cfg.bg} border-l-[3px] ${cfg.border.replace("border-", "border-l-")} transition-colors`}>
+              <div key={i} className={`${cfg.bg} border-l-[3px] ${cfg.border.replace("border-", "border-l-")} transition-colors print:break-inside-avoid`}>
                 {/* Collapsed row */}
                 <button
                   onClick={() => setExpanded(isOpen ? null : i)}
@@ -68,12 +74,12 @@ export function RecommendationsPanel({ seoReport }: Props) {
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-sm font-semibold text-foreground">{rec.title}</span>
+                      <span className="text-sm font-semibold text-foreground">{sanitizeText(rec.title)}</span>
                       <span className={`text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full ${cfg.badge}`}>
                         {rec.priority}
                       </span>
                     </div>
-                    <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">{rec.description}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">{sanitizeText(rec.description)}</p>
                   </div>
                   <div className="flex items-center gap-3 flex-shrink-0">
                     <span className={`hidden sm:inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full font-medium capitalize ${IMPACT_COLOR[rec.expected_impact ?? "low"]}`}>

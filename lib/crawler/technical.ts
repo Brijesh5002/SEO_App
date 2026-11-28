@@ -1,6 +1,7 @@
 // lib/crawler/technical.ts
 // Agent 3: Technical SEO checker — 7 instant parallel HTTP checks
 // No external libs needed except ssl-checker
+import { ApiSourceStatus } from "./types";
 
 export interface TechnicalData {
   isHttps: boolean;
@@ -20,6 +21,8 @@ export interface TechnicalData {
   contentType: string | null;
   hasHreflang: boolean;
   hasStructuredData: boolean;
+  status: ApiSourceStatus;
+  statusReason: string;
 }
 
 export const ZERO_TECHNICAL: TechnicalData = {
@@ -40,6 +43,8 @@ export const ZERO_TECHNICAL: TechnicalData = {
   contentType: null,
   hasHreflang: false,
   hasStructuredData: false,
+  status: "unavailable",
+  statusReason: "Technical crawl did not complete",
 };
 
 function extractDomain(url: string): string {
@@ -131,7 +136,10 @@ async function checkMainPage(url: string): Promise<{
         method: "GET",
         redirect: "manual",
         signal: AbortSignal.timeout(8000),
-        headers: { "User-Agent": "Mozilla/5.0 (compatible; SEOInsightBot/1.0)" },
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+          "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        },
       });
 
       if (res.status >= 300 && res.status < 400) {
@@ -208,6 +216,21 @@ export async function crawlTechnical(url: string): Promise<TechnicalData> {
       (u) => u.startsWith("http://")
     );
 
+    const techStatus: ApiSourceStatus =
+      page.responseCode === 401 || page.responseCode === 403 || page.responseCode === 429
+        ? "blocked_or_restricted"
+        : page.responseCode === 0 || page.responseCode >= 500
+        ? "error"
+        : "ok";
+    const statusReason =
+      techStatus === "blocked_or_restricted"
+        ? `Main page returned HTTP ${page.responseCode} (crawler restricted)`
+        : techStatus === "error"
+        ? `Main page returned HTTP ${page.responseCode || "network error"}`
+        : `HTTP ${page.responseCode} OK`;
+
+    console.log(`[Technical] ${url} -> status=${techStatus} http=${page.responseCode} robots=${robots.exists} sitemap=${sitemap.exists} (${sitemap.urlCount} urls)`);
+
     return {
       isHttps,
       sslValid:           ssl.valid,
@@ -226,6 +249,8 @@ export async function crawlTechnical(url: string): Promise<TechnicalData> {
       contentType:        page.contentType,
       hasHreflang:        hreflang,
       hasStructuredData:  false, // populated from onpage crawler
+      status:             techStatus,
+      statusReason,
     };
   } catch (error) {
     console.error(`[Technical] Failed for ${url}:`, error);

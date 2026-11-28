@@ -164,6 +164,175 @@ async function processResults(jobId: string, rawData: unknown[]): Promise<void> 
   await runAnalysis(jobId);
 }
 
+import { ApiSourceStatus } from "./crawler/types";
+
+export interface BrightDataInsights {
+  answerText: string;
+  sources: Array<{ title: string; url: string; description: string }>;
+  status: ApiSourceStatus;
+  statusReason: string;
+}
+
+/**
+ * Bounded Bright Data Perplexity web-research call for use inside runFullCrawl().
+ * Runs in parallel with SerpAPI & ScraperAPI and times out gracefully (45s default)
+ * so it enriches the report whenever available without blocking the crawl.
+ */
+export async function fetchBrightDataInsights(
+  target: string,
+  country: string = "US",
+  maxWaitMs: number = 45_000
+): Promise<BrightDataInsights> {
+  const apiKey = process.env.BRIGHTDATA_API_KEY;
+  if (!apiKey) {
+    return {
+      answerText: "",
+      sources: [],
+      status: "unavailable",
+      statusReason: "BRIGHTDATA_API_KEY is not configured",
+    };
+  }
+
+  try {
+    const perplexityPrompt = buildPerplexityPrompt(target);
+    const triggerUrl = `https://api.brightdata.com/datasets/v3/trigger?dataset_id=${DATASET_ID}&format=json&uncompressed_webhook=true&include_errors=true`;
+
+    const triggerRes = await fetch(triggerUrl, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        input: [
+          {
+            url: "https://www.perplexity.ai",
+            prompt: perplexityPrompt,
+            country,
+            index: 1,
+          },
+        ],
+        custom_output_fields: ["url", "prompt", "answer_text", "sources", "citations", "timestamp", "input"],
+      }),
+      signal: AbortSignal.timeout(12000),
+    });
+
+    if (!triggerRes.ok) {
+      const status: ApiSourceStatus =
+        triggerRes.status === 429 ? "rate_limited" :
+        triggerRes.status === 401 || triggerRes.status === 403 ? "unavailable" : "error";
+      return {
+        answerText: "",
+        sources: [],
+        status,
+        statusReason: `Bright Data trigger HTTP ${triggerRes.status}`,
+      };
+    }
+
+    const triggerData = await triggerRes.json();
+    const snapshotId = triggerData?.snapshot_id;
+    if (!snapshotId) {
+      return {
+        answerText: "",
+        sources: [],
+        status: "error",
+        statusReason: "Bright Data did not return snapshot_id",
+      };
+    }
+
+    console.log(`[BrightData] Triggered snapshot ${snapshotId} for "${target}" (maxWait=${maxWaitMs}ms)`);
+    const startTime = Date.now();
+    const snapshotUrl = `https://api.brightdata.com/datasets/v3/snapshot/${snapshotId}?format=json`;
+
+    while (Date.now() - startTime < maxWaitMs) {
+      await sleep(3500);
+      const pollRes = await fetch(snapshotUrl, {
+        headers: { Authorization: `Bearer ${apiKey}` },
+        signal: AbortSignal.timeout(10000),
+      }).catch(() => null);
+
+      if (!pollRes || !pollRes.ok) continue;
+      const body = await pollRes.json().catch(() => null);
+      if (!body) continue;
+
+      if (!Array.isArray(body) && body.status) {
+        if (body.status === "failed" || body.status === "error") {
+          return { answerText: "", sources: [], status: "error", statusReason: `Bright Data snapshot ${body.status}` };
+        }
+        if (body.status !== "ready" && body.status !== "completed") {
+          continue;
+        }
+        const dataRes = await fetch(snapshotUrl, {
+          headers: { Authorization: `Bearer ${apiKey}` },
+          signal: AbortSignal.timeout(10000),
+        }).catch(() => null);
+        if (!dataRes || !dataRes.ok) continue;
+        const items = await dataRes.json().catch(() => []);
+        return extractBrightDataPayload(items);
+      }
+
+      if (Array.isArray(body) && body.length > 0) {
+        return extractBrightDataPayload(body);
+      }
+      if (typeof body === "object" && body.answer_text) {
+        return extractBrightDataPayload([body]);
+      }
+    }
+
+    return {
+      answerText: "",
+      sources: [],
+      status: "timeout",
+      statusReason: `Bright Data snapshot timed out after ${Math.round(maxWaitMs / 1000)}s`,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return {
+      answerText: "",
+      sources: [],
+      status: /abort|timeout/i.test(msg) ? "timeout" : "error",
+      statusReason: `Bright Data error: ${msg}`,
+    };
+  }
+}
+
+function extractBrightDataPayload(items: unknown[]): BrightDataInsights {
+  const first = (items?.[0] || {}) as {
+    answer_text?: string;
+    sources?: Array<{ title?: string; url?: string; description?: string }>;
+    citations?: Array<{ title?: string; url?: string; description?: string }>;
+  };
+  const answerText = String(first.answer_text ?? "").trim();
+  const rawSources = [
+    ...(Array.isArray(first.sources) ? first.sources : []),
+    ...(Array.isArray(first.citations) ? first.citations : []),
+  ];
+  const seen = new Set<string>();
+  const sources: Array<{ title: string; url: string; description: string }> = [];
+  for (const s of rawSources) {
+    const url = String(s?.url ?? "").trim();
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    sources.push({
+      title: String(s?.title ?? url).trim(),
+      url,
+      description: String(s?.description ?? "").trim(),
+    });
+  }
+
+  if (!answerText && sources.length === 0) {
+    return { answerText: "", sources: [], status: "no_data", statusReason: "Bright Data returned empty payload" };
+  }
+
+  console.log(`[BrightData] Extracted ${answerText.length} chars and ${sources.length} sources`);
+  return {
+    answerText,
+    sources,
+    status: "ok",
+    statusReason: `Bright Data returned ${sources.length} sources and ${answerText.length} chars of web intelligence`,
+  };
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }

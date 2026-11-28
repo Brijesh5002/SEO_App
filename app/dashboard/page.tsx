@@ -59,6 +59,9 @@ function Dashboard() {
         return;
       }
 
+      // Trigger immediate Live Analytics refresh
+      window.dispatchEvent(new Event("seo-stats-refresh"));
+
       // If cache hit, go straight to summary
       if (data.cached) {
         router.push(`/dashboard/report/${data.jobId}/summary`);

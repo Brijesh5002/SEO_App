@@ -74,7 +74,8 @@ export function CompetitorMatrixChart({ seoReport }: Props) {
           />
         </div>
       ) : (
-        <div className="p-5">
+        /* competitor-matrix-wrapper keeps the entire chart + legend together on one PDF page */
+        <div className="p-5 competitor-matrix-wrapper print:break-inside-avoid">
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <ScatterChart margin={{ top: 10, right: 30, bottom: 20, left: 10 }}>

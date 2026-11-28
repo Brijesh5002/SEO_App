@@ -194,6 +194,8 @@ export const seoReportSchema = z.object({
     fcp_ms: z.number().catch(0),
     speed_index_ms: z.number().catch(0),
     opportunities: z.preprocess(preprocessArray, z.array(z.string())).catch([]),
+    is_estimated: z.boolean().optional().catch(false),
+    status_reason: z.string().optional().catch(undefined),
   })).optional().catch(undefined),
 
   technical: z.preprocess(preprocessObject, z.object({
@@ -208,6 +210,24 @@ export const seoReportSchema = z.object({
     page_size_bytes: z.number().catch(0),
     has_hreflang: z.boolean().catch(false),
     has_structured_data: z.boolean().catch(false),
+  })).optional().catch(undefined),
+
+  diagnostics: z.preprocess(preprocessObject, z.object({
+    scrape_status: z.enum(["ok", "blocked_or_restricted", "partial_content", "error"]).catch("ok"),
+    scrape_reason: z.string().catch(""),
+    http_status: z.number().catch(0),
+    final_url: z.string().catch(""),
+    word_count: z.number().catch(0),
+    char_count: z.number().catch(0),
+    needs_js_rendering: z.boolean().catch(false),
+    source_statuses: z.object({
+      onpage: z.object({ status: z.string(), reason: z.string() }).optional(),
+      performance: z.object({ status: z.string(), reason: z.string() }).optional(),
+      technical: z.object({ status: z.string(), reason: z.string() }).optional(),
+      authority: z.object({ status: z.string(), reason: z.string(), is_estimated: z.boolean().optional() }).optional(),
+      serp: z.object({ status: z.string(), reason: z.string() }).optional(),
+      brightdata: z.object({ status: z.string(), reason: z.string() }).optional(),
+    }).optional().catch(undefined),
   })).optional().catch(undefined),
 });
 

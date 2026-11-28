@@ -453,6 +453,8 @@
     color: #111111 !important;
     font-size: 12pt !important;
   }
+
+  /* ── Hide interactive / non-printable elements ── */
   .aurora-bg,
   .no-print,
   nav,
@@ -469,16 +471,88 @@
   .aurora-bg {
     display: none !important;
   }
+
+  /* ── Glass/card surfaces → clean white ── */
   .glass, .glass-strong {
     background: #ffffff !important;
     border: 1px solid #e2e8f0 !important;
     box-shadow: none !important;
     backdrop-filter: none !important;
   }
+
+  /* ── Typography ── */
   .text-foreground { color: #0f172a !important; }
   .text-muted-foreground { color: #64748b !important; }
   a { text-decoration: underline !important; color: #0284c7 !important; }
   .stagger-children > * { opacity: 1 !important; transform: none !important; }
+
+  /* ── Fix text truncation / clipping in cards ──
+       Remove overflow:hidden and ellipsis from card text so full content prints */
+  .truncate {
+    overflow: visible !important;
+    text-overflow: unset !important;
+    white-space: normal !important;
+  }
+  /* Allow prose to wrap at word boundaries — never break normal words char-by-char */
+  h1, h2, h3, h4, h5, h6, p, span, td, th, li {
+    overflow-wrap: break-word !important;
+    word-break: normal !important;
+  }
+  a {
+    overflow-wrap: anywhere !important;
+  }
+  /* Cards with overflow:hidden should not clip at the edge */
+  .overflow-hidden {
+    overflow: visible !important;
+  }
+
+  /* ── Prevent awkward page splits on key blocks ── */
+  /* Summary metric pills */
+  .glass.rounded-xl {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  /* Score hero card & section panels */
+  .glass-strong.rounded-2xl,
+  .glass.rounded-2xl {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  /* Tables, table rows, and charts */
+  table,
+  tr,
+  .recharts-wrapper {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+  /* Recommendation rows */
+  .divide-y > div {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  /* Insight / strength / issue items */
+  .grid > div,
+  ul > li {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  /* ── Competitor Matrix chart — keep whole chart + legend on one page ── */
+  .competitor-matrix-wrapper {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  /* ── Hide any raw localhost URLs in footer/anchor text ── */
+  a[href^="http://localhost"],
+  a[href^="https://localhost"] {
+    display: none !important;
+  }
+
+  /* ── Fix $0/100$ and Oms raw LaTeX / string anomalies ── */
+  /* These come through as text nodes; no additional CSS needed beyond
+     overflow-wrap above. The JS-side fixes handle the sanitisation. */
+
   @page {
     margin: 1.5cm;
     size: A4 portrait;

@@ -16,6 +16,7 @@ import { CompetitorMatrixChart }  from "./ui/CompetitorMatrixChart";
 import { PerformancePanel }       from "./ui/PerformancePanel";
 import { TechnicalPanel }         from "./ui/TechnicalPanel";
 import { SeobilityPanel }         from "./ui/SeobilityPanel";
+import { SocialPlatformsPanel }   from "./ui/SocialPlatformsPanel";
 
 interface Job {
   id: string;
@@ -121,11 +122,33 @@ export default function ReportSummary({ params }: { params: Promise<{ id: string
           <KeywordsPanel seoReport={seoReport} />
         </ErrorBoundary>
 
+        {/* 5b. Social & Platform Presence */}
+        <ErrorBoundary fallbackTitle="Social Platforms Error">
+          <SocialPlatformsPanel seoReport={seoReport} />
+        </ErrorBoundary>
+
         {/* 6. Summary insights */}
         <ErrorBoundary fallbackTitle="Insights Error">
           <InsightsPanel seoReport={seoReport} />
         </ErrorBoundary>
 
+      </div>
+
+      {/* Print-only footer — shows entity name & date, never exposes localhost URLs */}
+      <div className="hidden print:block print:fixed print:bottom-0 print:left-0 print:right-0 print:py-2 print:px-6 print:border-t print:border-gray-200 print:text-xs print:text-gray-400 print:flex print:items-center print:justify-between">
+        <span>SEO Insight Audit — {seoReport?.meta?.entity_name ?? "Report"}</span>
+        <span>
+          {seoReport?.meta?.analysis_date
+            ? (() => {
+                try {
+                  const d = new Date(seoReport.meta.analysis_date);
+                  return isNaN(d.getTime())
+                    ? seoReport.meta.analysis_date
+                    : d.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+                } catch { return seoReport.meta.analysis_date; }
+              })()
+            : ""}
+        </span>
       </div>
     </div>
   );
